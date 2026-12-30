@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() => runApp(const BibliaLectorApp());
 
@@ -11,38 +12,120 @@ const _panel = Color(0xFF192630);
 const _gold = Color(0xFFD8B46A);
 const _muted = Color(0xFF9BAAB4);
 
-class BibliaLectorApp extends StatelessWidget {
+class BibliaLectorApp extends StatefulWidget {
   const BibliaLectorApp({super.key});
+
+  @override
+  State<BibliaLectorApp> createState() => _BibliaLectorAppState();
+}
+
+class _BibliaLectorAppState extends State<BibliaLectorApp> {
+  static const _fontKey = 'accessibility_font_scale';
+  static const _contrastKey = 'accessibility_high_contrast';
+  static const _themeKey = 'accessibility_theme_mode';
+
+  double get _fontScale => widget.fontScale;
+  bool get _highContrast => widget.highContrast;
+  bool get _isDark => Theme.of(context).brightness == Brightness.dark;
+  Color get _panelColor => Theme.of(context).colorScheme.surface;
+  Color get _accentColor => Theme.of(context).colorScheme.primary;
+  Color get _mutedColor => Theme.of(context).textTheme.bodySmall?.color ?? _muted;
+  ThemeMode _themeMode = ThemeMode.dark;
+  bool _settingsLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _fontScale = prefs.getDouble(_fontKey)?.clamp(1.0, 2.0) ?? 1.0;
+      _highContrast = prefs.getBool(_contrastKey) ?? false;
+      final mode = prefs.getString(_themeKey) ?? 'dark';
+      _themeMode = mode == 'light' ? ThemeMode.light : ThemeMode.dark;
+      _settingsLoaded = true;
+    });
+  }
+
+  Future<void> _saveFontScale(double value) async {
+    setState(() => _fontScale = value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_fontKey, value);
+  }
+
+  Future<void> _saveContrast(bool value) async {
+    setState(() => _highContrast = value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_contrastKey, value);
+  }
+
+  Future<void> _saveTheme(ThemeMode value) async {
+    setState(() => _themeMode = value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_themeKey, value == ThemeMode.light ? 'light' : 'dark');
+  }
+
+  ThemeData _buildTheme(Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    final background = dark ? ( _highContrast ? const Color(0xFF000000) : _ink) :
+        (_highContrast ? const Color(0xFFFFFFFF) : const Color(0xFFF5F7FA));
+    final surface = dark ? (_highContrast ? const Color(0xFF111111) : _panel) :
+        (_highContrast ? const Color(0xFFFFFFFF) : Colors.white);
+    final foreground = dark ? Colors.white : const Color(0xFF17212B);
+    final muted = dark ? (_highContrast ? Colors.white : _muted) : const Color(0xFF344454);
+    final accent = dark ? _gold : const Color(0xFF805500);
+    final scheme = (dark ? const ColorScheme.dark() : const ColorScheme.light()).copyWith(
+      primary: accent,
+      secondary: accent,
+      surface: surface,
+      onSurface: foreground,
+      onPrimary: dark ? Colors.black : Colors.white,
+    );
+    return ThemeData(
+      brightness: brightness,
+      scaffoldBackgroundColor: background,
+      colorScheme: scheme,
+      useMaterial3: true,
+      appBarTheme: AppBarTheme(backgroundColor: background, foregroundColor: foreground, elevation: 0),
+      cardColor: surface,
+      dividerColor: muted.withValues(alpha: .35),
+      textTheme: (dark ? ThemeData.dark().textTheme : ThemeData.light().textTheme)
+          .apply(bodyColor: foreground, displayColor: foreground),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: surface,
+        labelStyle: TextStyle(color: muted),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+      ),
+      sliderTheme: SliderThemeData(activeTrackColor: accent, thumbColor: accent),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Biblia Lector',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: _ink,
-        colorScheme: const ColorScheme.dark(
-          primary: _gold,
-          secondary: _gold,
-          surface: _panel,
-        ),
-        useMaterial3: true,
-        appBarTheme: const AppBarTheme(
-          backgroundColor: _ink,
-          foregroundColor: Colors.white,
-          elevation: 0,
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: _panel,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide.none,
-          ),
-        ),
+      themeMode: _themeMode,
+      theme: _buildTheme(Brightness.light),
+      darkTheme: _buildTheme(Brightness.dark),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(_fontScale)),
+        child: child ?? const SizedBox.shrink(),
       ),
-      home: const LibraryScreen(),
+      home: LibraryScreen(
+        fontScale: _fontScale,
+        highContrast: _highContrast,
+        themeMode: _themeMode,
+        settingsLoaded: _settingsLoaded,
+        onFontScaleChanged: _saveFontScale,
+        onContrastChanged: _saveContrast,
+        onThemeChanged: _saveTheme,
+      ),
     );
   }
 }
@@ -199,7 +282,24 @@ class BibleJsonParser {
 }
 
 class LibraryScreen extends StatefulWidget {
-  const LibraryScreen({super.key});
+  const LibraryScreen({
+    super.key,
+    required this.fontScale,
+    required this.highContrast,
+    required this.themeMode,
+    required this.settingsLoaded,
+    required this.onFontScaleChanged,
+    required this.onContrastChanged,
+    required this.onThemeChanged,
+  });
+
+  final double fontScale;
+  final bool highContrast;
+  final ThemeMode themeMode;
+  final bool settingsLoaded;
+  final ValueChanged<double> onFontScaleChanged;
+  final ValueChanged<bool> onContrastChanged;
+  final ValueChanged<ThemeMode> onThemeChanged;
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
@@ -259,8 +359,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 value: _fontScale, min: 1, max: 2, divisions: 4,
                 label: '${(_fontScale * 100).round()}%',
                 onChanged: (value) {
-                  setDialogState(() => _fontScale = value);
-                  setState(() => _fontScale = value);
+                  setDialogState(() {});
+                  widget.onFontScaleChanged(value);
                 },
               ),
               Text('Vista previa del texto', style: TextStyle(fontSize: 16 * _fontScale)),
@@ -269,8 +369,30 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 title: const Text('Contraste reforzado'),
                 value: _highContrast,
                 onChanged: (value) {
-                  setDialogState(() => _highContrast = value);
-                  setState(() => _highContrast = value);
+                  setDialogState(() {});
+                  widget.onContrastChanged(value);
+                },
+              ),
+              const SizedBox(height: 14),
+              const Text('Apariencia', style: TextStyle(fontWeight: FontWeight.w700)),
+              RadioListTile<ThemeMode>(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Modo claro'),
+                value: ThemeMode.light,
+                groupValue: widget.themeMode,
+                onChanged: (value) {
+                  if (value != null) widget.onThemeChanged(value);
+                  setDialogState(() {});
+                },
+              ),
+              RadioListTile<ThemeMode>(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Modo oscuro'),
+                value: ThemeMode.dark,
+                groupValue: widget.themeMode,
+                onChanged: (value) {
+                  if (value != null) widget.onThemeChanged(value);
+                  setDialogState(() {});
                 },
               ),
             ],
@@ -293,7 +415,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       appBar: AppBar(
         title: const Row(
           children: [
-            Icon(Icons.auto_stories_rounded, color: _gold),
+            Icon(Icons.auto_stories_rounded, color: _accentColor),
             SizedBox(width: 10),
             Text('Biblia Lector', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: .2)),
           ],
@@ -313,13 +435,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ],
       ),
       body: SafeArea(
-        child: _books.isEmpty ? _welcome() : _library(),
+        child: !widget.settingsLoaded
+            ? const Center(child: CircularProgressIndicator())
+            : (_books.isEmpty ? _welcome() : _library()),
       ),
       bottomNavigationBar: const SafeArea(
         child: Padding(
           padding: EdgeInsets.only(bottom: 8, top: 4),
           child: Text('Hecha por Noriel Morales', textAlign: TextAlign.center,
-            style: TextStyle(color: _muted, fontSize: 11)),
+            style: TextStyle(color: _mutedColor, fontSize: 11)),
         ),
       ),
     );
@@ -335,9 +459,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 width: 112,
                 height: 112,
                 decoration: BoxDecoration(
-                  color: _panel,
+                  color: _panelColor,
                   borderRadius: BorderRadius.circular(34),
-                  border: Border.all(color: _gold.withValues(alpha: .35)),
+                  border: Border.all(color: _accentColor.withValues(alpha: .35)),
                 ),
                 child: const Icon(Icons.menu_book_rounded, size: 58, color: _gold),
               ),
@@ -359,8 +483,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     : const Icon(Icons.add_rounded),
                 label: Text(_loading ? 'Importando…' : 'Importar Biblia JSON'),
                 style: FilledButton.styleFrom(
-                  backgroundColor: _gold,
-                  foregroundColor: _ink,
+                  backgroundColor: _accentColor,
+                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
                   padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
                 ),
               ),
@@ -368,8 +492,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
               const Text('Tus archivos permanecen en el dispositivo.',
                   style: TextStyle(color: _muted, fontSize: 12)),
               const SizedBox(height: 24),
-              const Text('Hecha por Noriel Morales',
-                  style: TextStyle(color: _gold, fontSize: 13, fontWeight: FontWeight.w600)),
+              Text('Hecha por Noriel Morales',
+                  style: TextStyle(color: _accentColor, fontSize: 13, fontWeight: FontWeight.w600)),
             ],
           ),
         ),
@@ -386,12 +510,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: [_panel, _panel.withValues(alpha: .65)],
+                colors: [_panelColor, _panelColor.withValues(alpha: .85)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: _gold.withValues(alpha: .22)),
+              border: Border.all(color: _accentColor.withValues(alpha: .22)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -400,7 +524,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 const SizedBox(height: 8),
                 Text(_sourceName ?? 'Biblia importada', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 4),
-                Text('${_books.length} libros disponibles', style: const TextStyle(color: _muted)),
+                Text('${_books.length} libros disponibles', style: TextStyle(color: _mutedColor)),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<BibleBook>(
                   value: book,
@@ -471,7 +595,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             child: ListView.separated(
               padding: const EdgeInsets.fromLTRB(22, 0, 22, 20),
               itemCount: chapter.verses.length,
-              separatorBuilder: (_, __) => Divider(color: _highContrast ? Colors.white54 : Colors.white24, height: 24),
+              separatorBuilder: (_, __) => Divider(color: _highContrast ? Theme.of(context).colorScheme.onSurface.withValues(alpha: .65) : Theme.of(context).dividerColor, height: 24),
               itemBuilder: (context, index) {
                 final verse = chapter.verses[index];
                 return Row(
@@ -481,11 +605,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       width: 30,
                       height: 30,
                       alignment: Alignment.center,
-                      decoration: BoxDecoration(color: _gold.withValues(alpha: .14), shape: BoxShape.circle),
+                      decoration: BoxDecoration(color: _accentColor.withValues(alpha: .18), shape: BoxShape.circle),
                       child: Text('${verse.number}', style: const TextStyle(color: _gold, fontWeight: FontWeight.bold, fontSize: 12)),
                     ),
                     const SizedBox(width: 14),
-                    Expanded(child: Text(verse.text, style: TextStyle(fontSize: 18 * _fontScale, height: 1.75, color: _highContrast ? Colors.white : null))),
+                    Expanded(child: Text(verse.text, style: TextStyle(fontSize: 18 * _fontScale, height: 1.75, color: _highContrast ? Theme.of(context).colorScheme.onSurface : null))),
                   ],
                 );
               },
@@ -504,14 +628,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     children: [
                       Text('Voz masculina en español', style: TextStyle(fontWeight: FontWeight.w700)),
                       SizedBox(height: 3),
-                      Text('Motor neuronal offline · Próxima etapa', style: TextStyle(color: _muted, fontSize: 11)),
+                      Text('Motor neuronal offline · Próxima etapa', style: TextStyle(color: _mutedColor, fontSize: 11)),
                     ],
                   ),
                 ),
                 IconButton.filled(
                   onPressed: () => _message('La integración de la voz neuronal se habilitará después de validar el modelo español en Android.'),
                   icon: const Icon(Icons.play_arrow_rounded),
-                  style: IconButton.styleFrom(backgroundColor: _gold, foregroundColor: _ink),
+                  style: IconButton.styleFrom(backgroundColor: _accentColor, foregroundColor: Theme.of(context).colorScheme.onPrimary),
                 ),
               ],
             ),

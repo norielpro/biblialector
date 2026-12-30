@@ -1,0 +1,422 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+
+void main() => runApp(const BibliaLectorApp());
+
+const _ink = Color(0xFF101820);
+const _panel = Color(0xFF192630);
+const _gold = Color(0xFFD8B46A);
+const _muted = Color(0xFF9BAAB4);
+
+class BibliaLectorApp extends StatelessWidget {
+  const BibliaLectorApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Biblia Lector',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: _ink,
+        colorScheme: const ColorScheme.dark(
+          primary: _gold,
+          secondary: _gold,
+          surface: _panel,
+        ),
+        useMaterial3: true,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: _ink,
+          foregroundColor: Colors.white,
+          elevation: 0,
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: _panel,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: BorderSide.none,
+          ),
+        ),
+      ),
+      home: const LibraryScreen(),
+    );
+  }
+}
+
+class BibleVerse {
+  const BibleVerse(this.number, this.text);
+  final int number;
+  final String text;
+}
+
+class BibleChapter {
+  const BibleChapter(this.number, this.verses);
+  final int number;
+  final List<BibleVerse> verses;
+}
+
+class BibleBook {
+  const BibleBook(this.name, this.chapters);
+  final String name;
+  final List<BibleChapter> chapters;
+}
+
+class BibleJsonParser {
+  static List<BibleBook> parse(Object? decoded) {
+    Object? rawBooks = decoded;
+    if (decoded is Map) {
+      rawBooks = decoded['books'] ?? decoded['libros'] ?? decoded['Book'] ?? decoded;
+    }
+
+    final books = <BibleBook>[];
+    if (rawBooks is List) {
+      for (var i = 0; i < rawBooks.length; i++) {
+        final item = rawBooks[i];
+        if (item is Map) {
+          final name = _string(item['name'] ?? item['nombre'] ?? item['book'] ?? item['libro']) ?? 'Libro ${i + 1}';
+          final rawChapters = item['chapters'] ?? item['capitulos'] ?? item['chaptersList'];
+          books.add(BibleBook(name, _parseChapters(rawChapters)));
+        }
+      }
+    } else if (rawBooks is Map) {
+      for (final entry in rawBooks.entries) {
+        books.add(BibleBook(entry.key.toString(), _parseChapters(entry.value)));
+      }
+    }
+
+    if (books.isEmpty) {
+      throw const FormatException('No se encontraron libros. Comprueba la estructura del JSON.');
+    }
+    return books;
+  }
+
+  static List<BibleChapter> _parseChapters(Object? raw) {
+    final chapters = <BibleChapter>[];
+    if (raw is List) {
+      for (var i = 0; i < raw.length; i++) {
+        final item = raw[i];
+        final verses = _parseVerses(item is Map
+            ? (item['verses'] ?? item['versiculos'] ?? item['versesList'] ?? item['text'])
+            : item);
+        if (verses.isNotEmpty) chapters.add(BibleChapter(i + 1, verses));
+      }
+    } else if (raw is Map) {
+      final entries = raw.entries.toList()
+        ..sort((a, b) => (int.tryParse(a.key.toString()) ?? 0)
+            .compareTo(int.tryParse(b.key.toString()) ?? 0));
+      for (final entry in entries) {
+        final number = int.tryParse(entry.key.toString()) ?? chapters.length + 1;
+        final value = entry.value;
+        final verses = _parseVerses(value is Map
+            ? (value['verses'] ?? value['versiculos'] ?? value['text'])
+            : value);
+        if (verses.isNotEmpty) chapters.add(BibleChapter(number, verses));
+      }
+    }
+    return chapters;
+  }
+
+  static List<BibleVerse> _parseVerses(Object? raw) {
+    final verses = <BibleVerse>[];
+    if (raw is List) {
+      for (var i = 0; i < raw.length; i++) {
+        final item = raw[i];
+        final text = item is Map
+            ? _string(item['text'] ?? item['texto'] ?? item['verse'] ?? item['versiculo'])
+            : _string(item);
+        if (text != null && text.isNotEmpty) {
+          final number = item is Map
+              ? int.tryParse((item['number'] ?? item['numero'] ?? item['verse']).toString()) ?? i + 1
+              : i + 1;
+          verses.add(BibleVerse(number, text));
+        }
+      }
+    } else if (raw is Map) {
+      for (final entry in raw.entries) {
+        final text = _string(entry.value);
+        if (text != null && text.isNotEmpty) {
+          verses.add(BibleVerse(int.tryParse(entry.key.toString()) ?? verses.length + 1, text));
+        }
+      }
+    } else if (raw is String && raw.trim().isNotEmpty) {
+      verses.add(BibleVerse(1, raw.trim()));
+    }
+    return verses;
+  }
+
+  static String? _string(Object? value) {
+    if (value == null) return null;
+    final result = value.toString().trim();
+    return result.isEmpty ? null : result;
+  }
+}
+
+class LibraryScreen extends StatefulWidget {
+  const LibraryScreen({super.key});
+
+  @override
+  State<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends State<LibraryScreen> {
+  List<BibleBook> _books = const [];
+  BibleBook? _selectedBook;
+  BibleChapter? _selectedChapter;
+  String? _sourceName;
+  bool _loading = false;
+
+  Future<void> _importBible() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
+      withData: true,
+    );
+    if (result == null || result.files.isEmpty) return;
+
+    setState(() => _loading = true);
+    try {
+      final file = result.files.single;
+      final bytes = file.bytes ?? (file.path != null ? await File(file.path!).readAsBytes() : null);
+      if (bytes == null) throw const FormatException('No se pudo leer el archivo.');
+      final decoded = jsonDecode(utf8.decode(bytes));
+      final books = BibleJsonParser.parse(decoded);
+      if (!mounted) return;
+      setState(() {
+        _books = books;
+        _selectedBook = books.first;
+        _selectedChapter = null;
+        _sourceName = file.name;
+      });
+      _message('Biblia importada: ${books.length} libros.');
+    } catch (error) {
+      _message('No se pudo importar el JSON: $error');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _message(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Row(
+          children: [
+            Icon(Icons.auto_stories_rounded, color: _gold),
+            SizedBox(width: 10),
+            Text('Biblia Lector', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: .2)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Importar Biblia JSON',
+            onPressed: _loading ? null : _importBible,
+            icon: const Icon(Icons.file_upload_outlined),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: SafeArea(
+        child: _books.isEmpty ? _welcome() : _library(),
+      ),
+    );
+  }
+
+  Widget _welcome() => Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 112,
+                height: 112,
+                decoration: BoxDecoration(
+                  color: _panel,
+                  borderRadius: BorderRadius.circular(34),
+                  border: Border.all(color: _gold.withValues(alpha: .35)),
+                ),
+                child: const Icon(Icons.menu_book_rounded, size: 58, color: _gold),
+              ),
+              const SizedBox(height: 28),
+              const Text('La Palabra, en voz alta',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 12),
+              const Text(
+                'Importa tu Biblia en formato JSON y explora sus libros y capítulos. Estamos preparando la lectura neuronal sin conexión.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: _muted, height: 1.6, fontSize: 15),
+              ),
+              const SizedBox(height: 28),
+              FilledButton.icon(
+                onPressed: _loading ? null : _importBible,
+                icon: _loading
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.add_rounded),
+                label: Text(_loading ? 'Importando…' : 'Importar Biblia JSON'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: _gold,
+                  foregroundColor: _ink,
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text('Tus archivos permanecen en el dispositivo.',
+                  style: TextStyle(color: _muted, fontSize: 12)),
+            ],
+          ),
+        ),
+      );
+
+  Widget _library() {
+    final book = _selectedBook!;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+          child: Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [_panel, _panel.withValues(alpha: .65)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: _gold.withValues(alpha: .22)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('TU BIBLIA', style: TextStyle(color: _gold, letterSpacing: 2, fontSize: 11, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Text(_sourceName ?? 'Biblia importada', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                Text('${_books.length} libros disponibles', style: const TextStyle(color: _muted)),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<BibleBook>(
+                  value: book,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Libro'),
+                  items: _books.map((b) => DropdownMenuItem(value: b, child: Text(b.name))).toList(),
+                  onChanged: (value) => setState(() {
+                    _selectedBook = value;
+                    _selectedChapter = null;
+                  }),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 22),
+          child: Text(_selectedChapter == null ? 'Capítulos' : '${book.name} · Capítulo ${_selectedChapter!.number}',
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: _selectedChapter == null
+              ? GridView.builder(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 4, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.15,
+                  ),
+                  itemCount: book.chapters.length,
+                  itemBuilder: (context, index) {
+                    final chapter = book.chapters[index];
+                    return Material(
+                      color: _panel,
+                      borderRadius: BorderRadius.circular(16),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => setState(() => _selectedChapter = chapter),
+                        child: Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text('${chapter.number}', style: const TextStyle(fontSize: 22, color: _gold, fontWeight: FontWeight.bold)),
+                              Text('${chapter.verses.length} vers.', style: const TextStyle(fontSize: 10, color: _muted)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                )
+              : _verses(book, _selectedChapter!),
+        ),
+      ],
+    );
+  }
+
+  Widget _verses(BibleBook book, BibleChapter chapter) => Column(
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _selectedChapter = null),
+              icon: const Icon(Icons.arrow_back),
+              label: const Text('Volver a capítulos'),
+            ),
+          ),
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(22, 0, 22, 20),
+              itemCount: chapter.verses.length,
+              separatorBuilder: (_, __) => Divider(color: Colors.white.withValues(alpha: .08), height: 24),
+              itemBuilder: (context, index) {
+                final verse = chapter.verses[index];
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: _gold.withValues(alpha: .14), shape: BoxShape.circle),
+                      child: Text('${verse.number}', style: const TextStyle(color: _gold, fontWeight: FontWeight.bold, fontSize: 12)),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(child: Text(verse.text, style: const TextStyle(fontSize: 16, height: 1.65))),
+                  ],
+                );
+              },
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+            decoration: const BoxDecoration(color: _panel, borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+            child: Row(
+              children: [
+                const Icon(Icons.graphic_eq_rounded, color: _gold, size: 28),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Voz masculina en español', style: TextStyle(fontWeight: FontWeight.w700)),
+                      SizedBox(height: 3),
+                      Text('Motor neuronal offline · Próxima etapa', style: TextStyle(color: _muted, fontSize: 11)),
+                    ],
+                  ),
+                ),
+                IconButton.filled(
+                  onPressed: () => _message('La integración de la voz neuronal se habilitará después de validar el modelo español en Android.'),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  style: IconButton.styleFrom(backgroundColor: _gold, foregroundColor: _ink),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+}

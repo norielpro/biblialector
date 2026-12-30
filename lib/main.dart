@@ -362,7 +362,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   widget.onFontScaleChanged(value);
                 },
               ),
-              Text('Vista previa del texto', style: TextStyle(fontSize: 16 * _fontScale)),
+              Text('Vista previa del texto', style: const TextStyle(fontSize: 16)),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Contraste reforzado'),
@@ -608,7 +608,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       child: Text('${verse.number}', style: TextStyle(color: _accentColor, fontWeight: FontWeight.bold, fontSize: 14)),
                     ),
                     const SizedBox(width: 14),
-                    Expanded(child: Text(verse.text, style: TextStyle(fontSize: 18 * _fontScale, height: 1.75, color: _highContrast ? Theme.of(context).colorScheme.onSurface : null))),
+                    Expanded(child: Text(verse.text, style: TextStyle(fontSize: 18, height: 1.75, color: _highContrast ? Theme.of(context).colorScheme.onSurface : null))),
                   ],
                 );
               },

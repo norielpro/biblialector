@@ -31,11 +31,9 @@ jobs:
           set -euo pipefail
           MODEL_DIR=/tmp/tts-model/vits-piper-es_MX-ald-medium
           mkdir -p "$MODEL_DIR" assets/tts
-          curl -L --fail --retry 3 -o /tmp/voice-model.tar.bz2 \\
-            https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-es_MX-ald-medium.tar.bz2
+          curl -L --fail --retry 3 -o /tmp/voice-model.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-es_MX-ald-medium.tar.bz2
           tar -xjf /tmp/voice-model.tar.bz2 -C /tmp/tts-model
-          curl -L --fail --retry 3 -o /tmp/espeak-ng-data.tar.bz2 \\
-            https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/espeak-ng-data.tar.bz2
+          curl -L --fail --retry 3 -o /tmp/espeak-ng-data.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/espeak-ng-data.tar.bz2
           mkdir -p /tmp/espeak-data "$MODEL_DIR/espeak-ng-data"
           tar -xjf /tmp/espeak-ng-data.tar.bz2 -C /tmp/espeak-data
           if [ -d /tmp/espeak-data/espeak-ng-data ]; then

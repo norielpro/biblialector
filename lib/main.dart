@@ -67,6 +67,49 @@ class BibleBook {
 
 class BibleJsonParser {
   static List<BibleBook> parse(Object? decoded) {
+    // Formato plano del archivo NTV: Book, Chapter, Scripture y Verse.
+    if (decoded is List && decoded.isNotEmpty && decoded.first is Map &&
+        (decoded.first as Map).containsKey('Book') &&
+        (decoded.first as Map).containsKey('Chapter') &&
+        (decoded.first as Map).containsKey('Scripture') &&
+        (decoded.first as Map).containsKey('Verse')) {
+      final grouped = <int, Map<int, List<BibleVerse>>>{};
+      for (final row in decoded) {
+        if (row is! Map) continue;
+        final b = int.tryParse(row['Book'].toString());
+        final c = int.tryParse(row['Chapter'].toString());
+        final v = int.tryParse(row['Verse'].toString());
+        final t = _string(row['Scripture']);
+        if (b == null || c == null || v == null || t == null) continue;
+        grouped.putIfAbsent(b, () => <int, List<BibleVerse>>{})
+            .putIfAbsent(c, () => <BibleVerse>[]).add(BibleVerse(v, t));
+      }
+      const names = <String>[
+        'Génesis','Éxodo','Levítico','Números','Deuteronomio','Josué','Jueces','Rut',
+        '1 Samuel','2 Samuel','1 Reyes','2 Reyes','1 Crónicas','2 Crónicas','Esdras',
+        'Nehemías','Ester','Job','Salmos','Proverbios','Eclesiastés','Cantares','Isaías',
+        'Jeremías','Lamentaciones','Ezequiel','Daniel','Oseas','Joel','Amós','Abdías',
+        'Jonás','Miqueas','Nahúm','Habacuc','Sofonías','Hageo','Zacarías','Malaquías',
+        'Mateo','Marcos','Lucas','Juan','Hechos','Romanos','1 Corintios','2 Corintios',
+        'Gálatas','Efesios','Filipenses','Colosenses','1 Tesalonicenses','2 Tesalonicenses',
+        '1 Timoteo','2 Timoteo','Tito','Filemón','Hebreos','Santiago','1 Pedro','2 Pedro',
+        '1 Juan','2 Juan','3 Juan','Judas','Apocalipsis'
+      ];
+      final parsed = <BibleBook>[];
+      for (final b in grouped.keys.toList()..sort()) {
+        final entries = grouped[b]!.entries.toList()..sort((a, z) => a.key.compareTo(z.key));
+        parsed.add(BibleBook(
+          b >= 1 && b <= names.length ? names[b - 1] : 'Libro $b',
+          entries.map((entry) {
+            entry.value.sort((a, z) => a.number.compareTo(z.number));
+            return BibleChapter(entry.key, entry.value);
+          }).toList(),
+        ));
+      }
+      if (parsed.isEmpty) throw const FormatException('El JSON no contiene versículos válidos.');
+      return parsed;
+    }
+
     Object? rawBooks = decoded;
     if (decoded is Map) {
       rawBooks = decoded['books'] ?? decoded['libros'] ?? decoded['Book'] ?? decoded;
@@ -168,6 +211,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   BibleChapter? _selectedChapter;
   String? _sourceName;
   bool _loading = false;
+  double _fontScale = 1.0;
+  bool _highContrast = false;
 
   Future<void> _importBible() async {
     final result = await FilePicker.platform.pickFiles(
@@ -199,6 +244,45 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
+  Future<void> _showAccessibility() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Accesibilidad visual'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Tamaño del texto', style: TextStyle(fontWeight: FontWeight.w700)),
+              Slider(
+                value: _fontScale, min: 1, max: 2, divisions: 4,
+                label: '${(_fontScale * 100).round()}%',
+                onChanged: (value) {
+                  setDialogState(() => _fontScale = value);
+                  setState(() => _fontScale = value);
+                },
+              ),
+              Text('Vista previa del texto', style: TextStyle(fontSize: 16 * _fontScale)),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Contraste reforzado'),
+                value: _highContrast,
+                onChanged: (value) {
+                  setDialogState(() => _highContrast = value);
+                  setState(() => _highContrast = value);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cerrar')),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _message(String message) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
@@ -220,11 +304,23 @@ class _LibraryScreenState extends State<LibraryScreen> {
             onPressed: _loading ? null : _importBible,
             icon: const Icon(Icons.file_upload_outlined),
           ),
+          IconButton(
+            tooltip: 'Accesibilidad visual',
+            onPressed: _showAccessibility,
+            icon: const Icon(Icons.visibility_rounded),
+          ),
           const SizedBox(width: 8),
         ],
       ),
       body: SafeArea(
         child: _books.isEmpty ? _welcome() : _library(),
+      ),
+      bottomNavigationBar: const SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(bottom: 8, top: 4),
+          child: Text('Hecha por Noriel Morales', textAlign: TextAlign.center,
+            style: TextStyle(color: _muted, fontSize: 11)),
+        ),
       ),
     );
   }
@@ -271,6 +367,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
               const SizedBox(height: 16),
               const Text('Tus archivos permanecen en el dispositivo.',
                   style: TextStyle(color: _muted, fontSize: 12)),
+              const SizedBox(height: 24),
+              const Text('Hecha por Noriel Morales',
+                  style: TextStyle(color: _gold, fontSize: 13, fontWeight: FontWeight.w600)),
             ],
           ),
         ),
@@ -372,7 +471,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             child: ListView.separated(
               padding: const EdgeInsets.fromLTRB(22, 0, 22, 20),
               itemCount: chapter.verses.length,
-              separatorBuilder: (_, __) => Divider(color: Colors.white.withValues(alpha: .08), height: 24),
+              separatorBuilder: (_, __) => Divider(color: _highContrast ? Colors.white54 : Colors.white24, height: 24),
               itemBuilder: (context, index) {
                 final verse = chapter.verses[index];
                 return Row(
@@ -386,7 +485,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       child: Text('${verse.number}', style: const TextStyle(color: _gold, fontWeight: FontWeight.bold, fontSize: 12)),
                     ),
                     const SizedBox(width: 14),
-                    Expanded(child: Text(verse.text, style: const TextStyle(fontSize: 16, height: 1.65))),
+                    Expanded(child: Text(verse.text, style: TextStyle(fontSize: 18 * _fontScale, height: 1.75, color: _highContrast ? Colors.white : null))),
                   ],
                 );
               },

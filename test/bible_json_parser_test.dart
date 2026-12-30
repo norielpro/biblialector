@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package: biblia_lector/main.dart';
+import 'package:biblia_lector/main.dart';
 
 void main() {
   group('BibleJsonParser', () {

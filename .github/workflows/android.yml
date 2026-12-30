@@ -29,17 +29,21 @@ jobs:
       - name: Download offline Spanish voice model
         run: |
           set -euo pipefail
-          mkdir -p /tmp/tts-model assets/tts
-          curl -L --fail --retry 3 \\
-            -o /tmp/voice-model.tar.bz2 \\
+          MODEL_DIR=/tmp/tts-model/vits-piper-es_MX-ald-medium
+          mkdir -p "$MODEL_DIR" assets/tts
+          curl -L --fail --retry 3 -o /tmp/voice-model.tar.bz2 \\
             https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-es_MX-ald-medium.tar.bz2
           tar -xjf /tmp/voice-model.tar.bz2 -C /tmp/tts-model
+          curl -L --fail --retry 3 -o /tmp/espeak-ng-data.tar.bz2 \\
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/espeak-ng-data.tar.bz2
+          tar -xjf /tmp/espeak-ng-data.tar.bz2 -C "$MODEL_DIR"
+          test -f "$MODEL_DIR/es_MX-ald-medium.onnx"
+          test -f "$MODEL_DIR/tokens.txt"
+          test -d "$MODEL_DIR/espeak-ng-data"
           python3 - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile, ZIP_STORED
           source = Path('/tmp/tts-model/vits-piper-es_MX-ald-medium')
-          if not source.is_dir():
-              raise SystemExit(f'Model directory not found: {source}')
           target = Path('assets/tts/model.zip')
           with ZipFile(target, 'w', compression=ZIP_STORED) as archive:
               for file in source.rglob('*'):

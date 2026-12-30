@@ -24,12 +24,8 @@ class _BibliaLectorAppState extends State<BibliaLectorApp> {
   static const _contrastKey = 'accessibility_high_contrast';
   static const _themeKey = 'accessibility_theme_mode';
 
-  double get _fontScale => widget.fontScale;
-  bool get _highContrast => widget.highContrast;
-  bool get _isDark => Theme.of(context).brightness == Brightness.dark;
-  Color get _panelColor => Theme.of(context).colorScheme.surface;
-  Color get _accentColor => Theme.of(context).colorScheme.primary;
-  Color get _mutedColor => Theme.of(context).textTheme.bodySmall?.color ?? _muted;
+  double _fontScale = 1.0;
+  bool _highContrast = false;
   ThemeMode _themeMode = ThemeMode.dark;
   bool _settingsLoaded = false;
 
@@ -311,8 +307,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
   BibleChapter? _selectedChapter;
   String? _sourceName;
   bool _loading = false;
-  double _fontScale = 1.0;
-  bool _highContrast = false;
+  double get _fontScale => widget.fontScale;
+  bool get _highContrast => widget.highContrast;
+  Color get _panelColor => Theme.of(context).colorScheme.surface;
+  Color get _accentColor => Theme.of(context).colorScheme.primary;
+  Color get _mutedColor => Theme.of(context).textTheme.bodySmall?.color ?? _muted;
 
   Future<void> _importBible() async {
     final result = await FilePicker.platform.pickFiles(
@@ -463,7 +462,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   borderRadius: BorderRadius.circular(34),
                   border: Border.all(color: _accentColor.withValues(alpha: .35)),
                 ),
-                child: const Icon(Icons.menu_book_rounded, size: 58, color: _gold),
+                child: Icon(Icons.menu_book_rounded, size: 58, color: _accentColor),
               ),
               const SizedBox(height: 28),
               const Text('La Palabra, en voz alta',
@@ -473,7 +472,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               const Text(
                 'Importa tu Biblia en formato JSON y explora sus libros y capítulos. Estamos preparando la lectura neuronal sin conexión.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: _muted, height: 1.6, fontSize: 15),
+                style: TextStyle(color: _mutedColor, height: 1.6, fontSize: 15),
               ),
               const SizedBox(height: 28),
               FilledButton.icon(
@@ -490,7 +489,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
               const SizedBox(height: 16),
               const Text('Tus archivos permanecen en el dispositivo.',
-                  style: TextStyle(color: _muted, fontSize: 12)),
+                  style: TextStyle(color: _mutedColor, fontSize: 12)),
               const SizedBox(height: 24),
               Text('Hecha por Noriel Morales',
                   style: TextStyle(color: _accentColor, fontSize: 13, fontWeight: FontWeight.w600)),
@@ -520,7 +519,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('TU BIBLIA', style: TextStyle(color: _gold, letterSpacing: 2, fontSize: 11, fontWeight: FontWeight.bold)),
+                Text('TU BIBLIA', style: TextStyle(color: _accentColor, letterSpacing: 2, fontSize: 13, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 Text(_sourceName ?? 'Biblia importada', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 4),
@@ -557,7 +556,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   itemBuilder: (context, index) {
                     final chapter = book.chapters[index];
                     return Material(
-                      color: _panel,
+                      color: _panelColor,
                       borderRadius: BorderRadius.circular(16),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(16),
@@ -566,8 +565,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Text('${chapter.number}', style: const TextStyle(fontSize: 22, color: _gold, fontWeight: FontWeight.bold)),
-                              Text('${chapter.verses.length} vers.', style: const TextStyle(fontSize: 10, color: _muted)),
+                              Text('${chapter.number}', style: TextStyle(fontSize: 22, color: _accentColor, fontWeight: FontWeight.bold)),
+                              Text('${chapter.verses.length} vers.', style: TextStyle(fontSize: 12, color: _mutedColor)),
                             ],
                           ),
                         ),
@@ -606,7 +605,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       height: 30,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(color: _accentColor.withValues(alpha: .18), shape: BoxShape.circle),
-                      child: Text('${verse.number}', style: const TextStyle(color: _gold, fontWeight: FontWeight.bold, fontSize: 12)),
+                      child: Text('${verse.number}', style: TextStyle(color: _accentColor, fontWeight: FontWeight.bold, fontSize: 14)),
                     ),
                     const SizedBox(width: 14),
                     Expanded(child: Text(verse.text, style: TextStyle(fontSize: 18 * _fontScale, height: 1.75, color: _highContrast ? Theme.of(context).colorScheme.onSurface : null))),
@@ -617,10 +616,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
           Container(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-            decoration: const BoxDecoration(color: _panel, borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+            decoration: BoxDecoration(color: _panelColor, borderRadius: const BorderRadius.vertical(top: Radius.circular(22))),
             child: Row(
               children: [
-                const Icon(Icons.graphic_eq_rounded, color: _gold, size: 28),
+                Icon(Icons.graphic_eq_rounded, color: _accentColor, size: 28),
                 const SizedBox(width: 12),
                 const Expanded(
                   child: Column(

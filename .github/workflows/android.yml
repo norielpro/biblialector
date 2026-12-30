@@ -36,7 +36,13 @@ jobs:
           tar -xjf /tmp/voice-model.tar.bz2 -C /tmp/tts-model
           curl -L --fail --retry 3 -o /tmp/espeak-ng-data.tar.bz2 \\
             https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/espeak-ng-data.tar.bz2
-          tar -xjf /tmp/espeak-ng-data.tar.bz2 -C "$MODEL_DIR"
+          mkdir -p /tmp/espeak-data "$MODEL_DIR/espeak-ng-data"
+          tar -xjf /tmp/espeak-ng-data.tar.bz2 -C /tmp/espeak-data
+          if [ -d /tmp/espeak-data/espeak-ng-data ]; then
+            cp -a /tmp/espeak-data/espeak-ng-data/. "$MODEL_DIR/espeak-ng-data/"
+          else
+            cp -a /tmp/espeak-data/. "$MODEL_DIR/espeak-ng-data/"
+          fi
           test -f "$MODEL_DIR/es_MX-ald-medium.onnx"
           test -f "$MODEL_DIR/tokens.txt"
           test -d "$MODEL_DIR/espeak-ng-data"

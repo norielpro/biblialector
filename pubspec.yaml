@@ -15,6 +15,7 @@ dependencies:
   sherpa_onnx: ^2.0.4
   just_audio: ^0.9.42
   path_provider: ^2.1.5
+  archive: ^4.0.7
 
 dev_dependencies:
   flutter_test:
@@ -23,3 +24,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/tts/model.zip

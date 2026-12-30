@@ -1,25 +1,26 @@
-# Modelo de voz inicial
+# Voz neuronal sin conexión
 
-## Candidato seleccionado para la primera prueba
+## Voz integrada
 
-- Modelo: `es_MX-ald-medium`
-- Idioma/variante: español de México (latinoamericano)
-- Voz: masculina
-- Tamaño del modelo ONNX: aproximadamente 63.2 MB
-- Configuración: archivo `.onnx.json` pequeño adicional
-- Licencia del modelo: MIT según el catálogo de Piper.
+- Modelo: `vits-piper-es_MX-ald-medium` (Piper, ejecutado con Sherpa-ONNX).
+- Voz: masculina, español latinoamericano (`es-419`). No es una voz cubana específica.
+- Frecuencia de salida: 22.050 Hz.
+- Licencia del modelo: MIT.
+- El modelo, los tokens y `espeak-ng-data` se empaquetan dentro del APK mediante GitHub Actions. La aplicación los extrae una sola vez al almacenamiento privado y después sintetiza y reproduce los capítulos sin conexión.
 
-Archivos del modelo:
-- [Modelo ONNX](https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/ald/medium/es_MX-ald-medium.onnx)
-- [Configuración JSON](https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/ald/medium/es_MX-ald-medium.onnx.json)
-- [Ficha del modelo](https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_MX/ald/medium)
+## Compilación
 
-## Por qué este modelo
+El workflow descarga el paquete oficial de Sherpa-ONNX, lo empaqueta como `assets/tts/model.zip` antes de `flutter pub get` y lo incluye en el APK. El archivo comprimido no se guarda en Git para evitar añadir decenas de megabytes al repositorio.
 
-El catálogo público de Piper incluye español de México y Argentina, pero no una voz cubana específica. La voz mexicana masculina es un candidato latinoamericano razonable para probar primero; no debe presentarse como acento cubano auténtico.
+## Uso
 
-La selección final se hará escuchando una muestra de texto bíblico en un teléfono Android y comprobando pronunciación, timbre, naturalidad y rendimiento. Se priorizará un ritmo pausado mediante los parámetros de síntesis, sin modificar el texto bíblico.
+Abre un capítulo y toca el botón de reproducción del panel inferior para escuchar el capítulo completo. La síntesis se ejecuta en un isolate para no bloquear la interfaz. El botón de detener interrumpe la reproducción.
 
-## Integración prevista
+## Fuentes del modelo y motor
 
-La app usará Sherpa-ONNX para ejecutar el modelo localmente. El modelo se descargará una sola vez y se guardará en almacenamiento privado de la aplicación. La lectura posterior no necesitará Internet.
+- [Ficha Sherpa-ONNX del modelo español](https://k2-fsa.github.io/sherpa/onnx/tts/all/Spanish/vits-piper-es_MX-ald-medium.html)
+- [Paquete del modelo](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-es_MX-ald-medium.tar.bz2)
+- [Sherpa-ONNX Flutter](https://pub.dev/packages/sherpa_onnx)
+- [Voces Piper](https://github.com/rhasspy/piper)
+
+La calidad, pronunciación y velocidad deben validarse escuchando el APK en un teléfono Android real.

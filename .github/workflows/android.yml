@@ -26,6 +26,36 @@ jobs:
       - name: Generate Android platform files
         run: flutter create --platforms=android --project-name biblia_lector .
 
+      - name: Download offline Spanish voice model
+        run: |
+          set -euo pipefail
+          MODEL_DIR=/tmp/tts-model/vits-piper-es_MX-ald-medium
+          mkdir -p "$MODEL_DIR" assets/tts
+          curl -L --fail --retry 3 -o /tmp/voice-model.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-es_MX-ald-medium.tar.bz2
+          tar -xjf /tmp/voice-model.tar.bz2 -C /tmp/tts-model
+          curl -L --fail --retry 3 -o /tmp/espeak-ng-data.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/espeak-ng-data.tar.bz2
+          mkdir -p /tmp/espeak-data "$MODEL_DIR/espeak-ng-data"
+          tar -xjf /tmp/espeak-ng-data.tar.bz2 -C /tmp/espeak-data
+          if [ -d /tmp/espeak-data/espeak-ng-data ]; then
+            cp -a /tmp/espeak-data/espeak-ng-data/. "$MODEL_DIR/espeak-ng-data/"
+          else
+            cp -a /tmp/espeak-data/. "$MODEL_DIR/espeak-ng-data/"
+          fi
+          test -f "$MODEL_DIR/es_MX-ald-medium.onnx"
+          test -f "$MODEL_DIR/tokens.txt"
+          test -d "$MODEL_DIR/espeak-ng-data"
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_STORED
+          source = Path('/tmp/tts-model/vits-piper-es_MX-ald-medium')
+          target = Path('assets/tts/model.zip')
+          with ZipFile(target, 'w', compression=ZIP_STORED) as archive:
+              for file in source.rglob('*'):
+                  if file.is_file():
+                      archive.write(file, file.relative_to(source.parent).as_posix())
+          print(f'Packaged offline voice: {target.stat().st_size} bytes')
+          PY
+
       - name: Install dependencies
         run: flutter pub get
 

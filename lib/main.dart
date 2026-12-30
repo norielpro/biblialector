@@ -1,9 +1,59 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+
+import 'package:archive/archive.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa_onnx;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+
+const _voiceModelFolder = 'vits-piper-es_MX-ald-medium';
+const _voiceArchiveAsset = 'assets/tts/model.zip';
+
+String _synthesizeBibleText(List<String> args) {
+  final modelDir = args[0];
+  final text = args[1];
+  final outputPath = args[2];
+  sherpa_onnx.initBindings();
+  final tts = sherpa_onnx.OfflineTts(
+    sherpa_onnx.OfflineTtsConfig(
+      model: sherpa_onnx.OfflineTtsModelConfig(
+        vits: sherpa_onnx.OfflineTtsVitsModelConfig(
+          model: '$modelDir/es_MX-ald-medium.onnx',
+          tokens: '$modelDir/tokens.txt',
+          dataDir: '$modelDir/espeak-ng-data',
+          noiseScale: 0.667,
+          noiseScaleW: 0.8,
+          lengthScale: 1.0,
+        ),
+        numThreads: 2,
+        debug: false,
+      ),
+      maxNumSentences: 1,
+    ),
+  );
+  try {
+    final audio = tts.generate(text: text, sid: 0, speed: 0.94);
+    if (audio.samples.isEmpty) {
+      throw StateError('La voz no generó audio para este capítulo.');
+    }
+    final saved = sherpa_onnx.writeWave(
+      filename: outputPath,
+      samples: audio.samples,
+      sampleRate: audio.sampleRate,
+    );
+    if (!saved) throw StateError('No se pudo guardar el audio generado.');
+    return outputPath;
+  } finally {
+    tts.free();
+  }
+}
 
 void main() => runApp(const BibliaLectorApp());
 
@@ -307,6 +357,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
   BibleChapter? _selectedChapter;
   String? _sourceName;
   bool _loading = false;
+  final AudioPlayer _voicePlayer = AudioPlayer();
+  bool _voiceBusy = false;
+  bool _voicePlaying = false;
+  String? _installedVoiceModel;
   double get _fontScale => widget.fontScale;
   bool get _highContrast => widget.highContrast;
   Color get _panelColor => Theme.of(context).colorScheme.surface;
@@ -341,6 +395,88 @@ class _LibraryScreenState extends State<LibraryScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+
+  Future<String> _ensureVoiceModel() async {
+    if (_installedVoiceModel != null &&
+        await File('$_installedVoiceModel/es_MX-ald-medium.onnx').exists()) {
+      return _installedVoiceModel!;
+    }
+    final support = await getApplicationSupportDirectory();
+    final modelDir = Directory('${support.path}/$_voiceModelFolder');
+    final modelFile = File('${modelDir.path}/es_MX-ald-medium.onnx');
+    final tokensFile = File('${modelDir.path}/tokens.txt');
+    final espeakDir = Directory('${modelDir.path}/espeak-ng-data');
+    if (!await modelFile.exists() || !await tokensFile.exists() || !await espeakDir.exists()) {
+      _message('Preparando la voz neuronal por primera vez…');
+      final bytes = (await rootBundle.load(_voiceArchiveAsset)).buffer.asUint8List();
+      final archive = ZipDecoder().decodeBytes(bytes);
+      for (final item in archive.files) {
+        if (!item.isFile) continue;
+        final segments = item.name.split('/');
+        if (segments.any((part) => part == '..')) {
+          throw const FormatException('El paquete de voz contiene una ruta no válida.');
+        }
+        final output = File('${support.path}/${item.name}');
+        await output.parent.create(recursive: true);
+        final content = item.content;
+        if (content is! List<int>) {
+          throw const FormatException('No se pudo extraer un archivo del modelo de voz.');
+        }
+        await output.writeAsBytes(content, flush: true);
+      }
+    }
+    if (!await modelFile.exists() || !await tokensFile.exists() || !await espeakDir.exists()) {
+      throw StateError('El modelo de voz está incompleto. Reinstala la aplicación.');
+    }
+    _installedVoiceModel = modelDir.path;
+    return modelDir.path;
+  }
+
+  Future<void> _readChapter(BibleBook book, BibleChapter chapter) async {
+    if (_voiceBusy) return;
+    if (_voicePlaying) {
+      await _stopReading();
+      return;
+    }
+    final text = chapter.verses.map((verse) => verse.text.trim()).where((v) => v.isNotEmpty).join(' ');
+    if (text.isEmpty) {
+      _message('Este capítulo no contiene texto para leer.');
+      return;
+    }
+    setState(() {
+      _voiceBusy = true;
+      _voicePlaying = false;
+    });
+    try {
+      final modelDir = await _ensureVoiceModel();
+      final temp = await getTemporaryDirectory();
+      final safeBook = book.name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+      final outputPath = '${temp.path}/biblia_${safeBook}_${chapter.number}.wav';
+      await Isolate.run(() => _synthesizeBibleText([modelDir, text, outputPath]));
+      await _voicePlayer.setFilePath(outputPath);
+      if (!mounted) return;
+      setState(() {
+        _voiceBusy = false;
+        _voicePlaying = true;
+      });
+      await _voicePlayer.play();
+      if (mounted) setState(() => _voicePlaying = false);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _voiceBusy = false;
+          _voicePlaying = false;
+        });
+        _message('No se pudo iniciar la lectura: $error');
+      }
+    }
+  }
+
+  Future<void> _stopReading() async {
+    await _voicePlayer.stop();
+    if (mounted) setState(() => _voicePlaying = false);
   }
 
   Future<void> _showAccessibility() async {
@@ -409,6 +545,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   @override
+  void dispose() {
+    _voicePlayer.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
@@ -470,7 +612,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
               const SizedBox(height: 12),
               const Text(
-                'Importa tu Biblia en formato JSON y explora sus libros y capítulos. Estamos preparando la lectura neuronal sin conexión.',
+                'Importa tu Biblia NTV en formato JSON y escucha sus capítulos con una voz masculina neuronal en español, incluso sin Internet.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: _mutedColor, height: 1.6, fontSize: 15),
               ),
@@ -621,19 +763,28 @@ class _LibraryScreenState extends State<LibraryScreen> {
               children: [
                 Icon(Icons.graphic_eq_rounded, color: _accentColor, size: 28),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Voz masculina en español', style: TextStyle(fontWeight: FontWeight.w700)),
-                      SizedBox(height: 3),
-                      Text('Motor neuronal offline · Próxima etapa', style: TextStyle(color: _mutedColor, fontSize: 11)),
+                      const Text('Voz masculina neuronal', style: TextStyle(fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 3),
+                      Text(_voiceBusy ? 'Preparando lectura…' : 'Español latinoamericano · Sin Internet', style: TextStyle(color: _mutedColor, fontSize: 11)),
                     ],
                   ),
                 ),
+                if (_voicePlaying)
+                  IconButton.filledTonal(
+                    tooltip: 'Detener lectura',
+                    onPressed: _stopReading,
+                    icon: const Icon(Icons.stop_rounded),
+                  ),
                 IconButton.filled(
-                  onPressed: () => _message('La integración de la voz neuronal se habilitará después de validar el modelo español en Android.'),
-                  icon: const Icon(Icons.play_arrow_rounded),
+                  tooltip: 'Leer capítulo completo',
+                  onPressed: _voiceBusy ? null : () => _readChapter(book, chapter),
+                  icon: _voiceBusy
+                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                      : Icon(_voicePlaying ? Icons.stop_rounded : Icons.play_arrow_rounded),
                   style: IconButton.styleFrom(backgroundColor: _accentColor, foregroundColor: Theme.of(context).colorScheme.onPrimary),
                 ),
               ],
